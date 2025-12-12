@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>NoteSpace — Simple Notes App</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#7c3aed}
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;color:#e6eef6;background:linear-gradient(180deg,#071028 0%, #061622 100%)}
+    .app{display:grid;grid-template-columns:320px 1fr;gap:18px;padding:20px;max-width:1100px;margin:28px auto}
+    header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:12px 20px;border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    header h1{margin:0;font-size:18px;letter-spacing:0.2px}
+    .left{background:rgba(255,255,255,0.02);border-radius:12px;padding:12px;min-height:520px}
+    .toolbar{display:flex;gap:8px;margin-bottom:12px}
+    button{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);padding:8px 10px;border-radius:8px;cursor:pointer}
+    button.primary{background:linear-gradient(90deg,var(--accent),#5b21b6);color:white;border:0}
+    .search{display:flex;gap:8px;margin:6px 0}
+    .search input{flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+    .notes-list{margin-top:8px;display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto;padding-right:6px}
+    .note-item{padding:10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+    .note-item:hover{background:rgba(255,255,255,0.01)}
+    .note-item.active{background:linear-gradient(90deg,rgba(124,58,237,0.14),rgba(91,33,182,0.06));border-color:rgba(124,58,237,0.18)}
+    .note-meta{font-size:12px;color:var(--muted);display:flex;justify-content:space-between}
+
+    .editor{background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:18px;border-radius:12px;min-height:520px;display:flex;flex-direction:column}
+    .title-row{display:flex;gap:12px;align-items:center}
+    input.title{flex:1;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit;font-size:16px}
+    .area{display:grid;grid-template-columns:1fr 360px;gap:16px;margin-top:12px;align-items:start}
+    textarea{width:100%;min-height:360px;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit;resize:vertical;font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace}
+    .preview{padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);min-height:360px;overflow:auto;background:linear-gradient(180deg,rgba(255,255,255,0.01),transparent)}
+    .muted{color:var(--muted);font-size:13px}
+    footer{margin-top:12px;display:flex;justify-content:space-between;align-items:center}
+    .tiny{font-size:12px;color:var(--muted)}
+    .tag{display:inline-block;padding:4px 8px;border-radius:8px;font-size:12px;border:1px solid rgba(255,255,255,0.04);margin-right:6px}
+
+    @media (max-width:880px){.app{grid-template-columns:1fr; padding:12px}.left{order:2}.editor{order:1}.area{grid-template-columns:1fr}.notes-list{max-height:180px}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>NoteSpace</h1>
+      <div style="display:flex;gap:10px;align-items:center">
+        <div class="tiny">Auto-save • Local only</div>
+        <button id="importBtn">Import</button>
+        <button id="exportBtn">Export</button>
+      </div>
+    </header>
+
+    <aside class="left">
+      <div class="toolbar">
+        <button id="newBtn" class="primary">+ New</button>
+        <button id="deleteBtn">Delete</button>
+      </div>
+      <div class="search">
+        <input id="search" placeholder="Search notes by title or content..." />
+        <select id="sort">
+          <option value="updated">Recently updated</option>
+          <option value="created">Date created</option>
+        </select>
+      </div>
+
+      <div class="notes-list" id="notesList" aria-live="polite"></div>
+    </aside>
+
+    <main class="editor">
+      <div class="title-row">
+        <input id="title" class="title" placeholder="Note title..." />
+        <div class="muted">ID: <span id="noteId">—</span></div>
+      </div>
+
+      <div class="area">
+        <textarea id="body" placeholder="Write your note here..."></textarea>
+        <div class="preview" id="preview"><em class="muted">Preview will update as you type (basic markdown supported: **bold** and _italic_)</em></div>
+      </div>
+
+      <footer>
+        <div>
+          <span class="tag">Local Storage</span>
+          <span class="tiny" id="stats">0 notes</span>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button id="saveBtn">Save</button>
+          <button id="clearBtn">Clear</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    // Simple NoteSpace — single file, no frameworks
+    const STORAGE_KEY = 'notespace_notes_v1'
+    let notes = []
+    let activeId = null
+    const notesList = document.getElementById('notesList')
+    const titleInput = document.getElementById('title')
+    const bodyInput = document.getElementById('body')
+    const preview = document.getElementById('preview')
+    const noteIdSpan = document.getElementById('noteId')
+    const stats = document.getElementById('stats')
+
+    function uid(){return 'n_'+Math.random().toString(36).slice(2,9)}
+
+    function load(){
+      try{notes = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')}catch(e){notes=[]}
+      renderList()
+      if(notes.length) setActive(notes[0].id)
+    }
+
+    function saveToStorage(){localStorage.setItem(STORAGE_KEY, JSON.stringify(notes))}
+
+    function newNote(){
+      const n = {id:uid(),title:'Untitled',body:'',created:Date.now(),updated:Date.now()}
+      notes.unshift(n)
+      saveToStorage(); renderList(); setActive(n.id)
+    }
+
+    function deleteActive(){
+      if(!activeId) return
+      const idx = notes.findIndex(n=>n.id===activeId)
+      if(idx!==-1){notes.splice(idx,1); activeId=null; saveToStorage(); renderList(); clearEditor()}
+    }
+
+    function renderList(filter=''){
+      const q = document.getElementById('search').value.trim().toLowerCase()
+      const sort = document.getElementById('sort').value
+      let arr = notes.slice()
+      if(q) arr = arr.filter(n => (n.title+n.body).toLowerCase().includes(q))
+      arr.sort((a,b)=> sort==='updated' ? b.updated - a.updated : b.created - a.created)
+      notesList.innerHTML = ''
+      arr.forEach(n=>{
+        const item = document.createElement('div')
+        item.className = 'note-item' + (n.id===activeId ? ' active' : '')
+        item.innerHTML = `<strong style="display:block">${escapeHtml(n.title || 'Untitled')}</strong><div class="note-meta"><span>${timeAgo(n.updated)}</span><span class="muted">${(n.body||'').slice(0,40).replace(/\n/g,' ')}${(n.body||'').length>40?'…':''}</span></div>`
+        item.onclick = ()=> setActive(n.id)
+        notesList.appendChild(item)
+      })
+      stats.textContent = `${notes.length} note${notes.length===1? '':'s'}`
+    }
+
+    function setActive(id){
+      const n = notes.find(x=>x.id===id)
+      if(!n) return
+      activeId = n.id
+      titleInput.value = n.title
+      bodyInput.value = n.body
+      noteIdSpan.textContent = n.id
+      renderPreview()
+      renderList()
+    }
+
+    function clearEditor(){
+      titleInput.value = ''
+      bodyInput.value = ''
+      noteIdSpan.textContent = '—'
+      preview.innerHTML = '<em class="muted">Preview will update as you type (basic markdown supported: **bold** and _italic_)</em>'
+    }
+
+    function saveActive(){
+      if(!activeId) return
+      const n = notes.find(x=>x.id===activeId)
+      if(!n) return
+      n.title = titleInput.value || 'Untitled'
+      n.body = bodyInput.value
+      n.updated = Date.now()
+      saveToStorage(); renderList()
+    }
+
+    function renderPreview(){
+      const txt = bodyInput.value || ''
+      // very small markdown: **bold** and _italic_ and linebreaks -> <br>
+      let html = escapeHtml(txt)
+      html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      html = html.replace(/_(.+?)_/g, '<em>$1</em>')
+      html = html.replace(/\n/g, '<br>')
+      preview.innerHTML = html || '<em class="muted">Preview will update as you type (basic markdown supported: **bold** and _italic_)</em>'
+    }
+
+    // helpers
+    function escapeHtml(s){return s.replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;" })[c])}
+    function timeAgo(t){const d=(Date.now()-t)/1000; if(d<60) return 'just now'; if(d<3600) return Math.floor(d/60)+ 'm'; if(d<86400) return Math.floor(d/3600)+ 'h'; return new Date(t).toLocaleString()}
+
+    // auto-save and events
+    let autosaveTimer = null
+    function scheduleSave(){ if(autosaveTimer) clearTimeout(autosaveTimer); autosaveTimer = setTimeout(()=>{ saveActive(); }, 900)}
+
+    titleInput.addEventListener('input', ()=>{ renderPreview(); scheduleSave()})
+    bodyInput.addEventListener('input', ()=>{ renderPreview(); scheduleSave()})
+
+    document.getElementById('newBtn').addEventListener('click', newNote)
+    document.getElementById('deleteBtn').addEventListener('click', ()=>{ if(confirm('Delete this note?')) deleteActive() })
+    document.getElementById('saveBtn').addEventListener('click', ()=>{ saveActive(); alert('Saved') })
+    document.getElementById('clearBtn').addEventListener('click', ()=>{ if(confirm('Clear editor (won\'t delete note)?')){ titleInput.value=''; bodyInput.value=''; renderPreview(); } })
+    document.getElementById('search').addEventListener('input', renderList)
+    document.getElementById('sort').addEventListener('change', renderList)
+
+    // keyboard shortcuts
+    window.addEventListener('keydown',(e)=>{
+      if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='s'){ e.preventDefault(); saveActive(); alert('Saved') }
+      if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='n'){ e.preventDefault(); newNote() }
+    })
+
+    // import / export
+    document.getElementById('exportBtn').addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(notes, null, 2)], {type:'application/json'})
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a'); a.href=url; a.download='notespace-export.json'; a.click(); URL.revokeObjectURL(url)
+    })
+    document.getElementById('importBtn').addEventListener('click', ()=>{
+      const inp = document.createElement('input'); inp.type='file'; inp.accept='application/json'
+      inp.onchange = e=>{
+        const f = e.target.files[0]; if(!f) return
+        const r = new FileReader(); r.onload = ev=>{
+          try{ const imported = JSON.parse(ev.target.result); if(Array.isArray(imported)){ notes = imported.concat(notes); saveToStorage(); renderList(); alert('Imported '+imported.length+' notes') } else alert('Invalid file') }catch(err){ alert('Could not parse file') }
+        }
+        r.readAsText(f)
+      }
+      inp.click()
+    })
+
+    // initial load
+    load()
+
+    // create an initial note if none exist
+    if(!notes.length) newNote()
+  </script>
+</body>
+</html>
